@@ -1654,9 +1654,10 @@ Three ways to keep a source clean, in this order:
    fixtures. A scan reports those as `ALLOWED:` WARNs, not FAILs. (The engine needs no entry: `transit/core.py` and `transit/scan_docs.py`
    start every program through `_spawn`, see "Python engine".)
 
-A gitleaks or semgrep finding cannot be allowlisted per path: the pipeline ignores the repository's own `.gitleaks.toml`,
-`.gitleaksignore` and inline allow comments on purpose, and the finding is about the whole directory. A source must not hold those
-literals at all.
+The pipeline ignores the repository's own `.gitleaks.toml`, `.gitleaksignore` and inline allow comments on purpose. A gitleaks or
+semgrep finding does name its file (it is recorded like any other FAIL, as `gitleaks:<rule>:line<N>`), so `.transit-allow.json` can allow
+it by rule id and path; only the two directory-level ones (`gitleaks:secrets_detected` and the overflow count) cannot be. This project
+keeps those literals out of its sources instead, so that it needs no entry.
 
 What stays a WARN, by design: the broad A02 heuristic matches rule names (the private-key rule's message and its own: 4 lines of
 `scan_pipeline.sh`, 2 of `transit/scan_lang.py`, 2 of `transit/scan_docs.py`) and the wording of 12 test names in `tests/run_tests.sh`; the
