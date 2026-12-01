@@ -1,0 +1,5 @@
+[
+  {"rule": "CWE-798", "path": "tests/run_tests.sh", "reason": "test script: it writes the credential fixtures (a literal password in a generated file) that the rules under test must catch"},
+  {"rule": "CWE-22", "path": "tests/run_tests.sh", "reason": "test script: it writes the percent-encoded traversal fixtures that the rules under test must catch"},
+  {"rule": "CWE-78", "path": "tests/run_tests.sh", "reason": "test script: it writes the 'download piped into a shell' fixtures and names them in assertion messages"}
+]
