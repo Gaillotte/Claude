@@ -4757,6 +4757,42 @@ PY
     assert_contains "$SELF_OUT" "selfmatch: 1 file(s), 0 FAIL-level hit(s)" \
         "selfmatch drops a hit that .transit-allow.json allows for that rule and path"
 
+    # CWE-78 in transit/core.py. The engine starts grep, find and every scanner itself, and the rule for an OS command injection
+    # is a text match on the call, so it cannot tell an argument list from a shell. What keeps a repository's text from being run
+    # as a command is stated once instead: core._spawn takes an argument list, never a string and never a shell, and every start
+    # in core.py goes through it. The first check is that nothing in core.py starts a program any other way (one call to the class,
+    # inside _spawn); the second that no engine source asks for a shell; the third that _spawn really refuses what it promises.
+    CORE_DIRECT=$(grep -nE 'subprocess\.(Popen|call|run|check_call|check_output)[[:space:]]*\(' "${ROOT_DIR}/transit/core.py" \
+                  | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+    CORE_STARTS=$(grep -cE '(^|[^_.[:alnum:]])_Popen[[:space:]]*\(' "${ROOT_DIR}/transit/core.py" || true)
+    if [[ -z "$CORE_DIRECT" && "$CORE_STARTS" == "1" ]]; then
+        ok_test "transit/core.py starts every program through _spawn (one call to the class, none to subprocess directly)"
+    else
+        fail_test "transit/core.py starts every program through _spawn (one call to the class, none to subprocess directly)" \
+                  "${CORE_DIRECT} (calls to _Popen: ${CORE_STARTS}, expected 1)"
+    fi
+    SHELLED=$(grep -rnE --include='*.py' 'shell[[:space:]]*=[[:space:]]*True|os\.(system|popen)[[:space:]]*\(' \
+              "${ROOT_DIR}/transit" "${ROOT_DIR}/scan_pipeline.py" | grep -vE ':[0-9]+:[[:space:]]*#' || true)
+    if [[ -z "$SHELLED" ]]; then
+        ok_test "no source of the Python engine starts a program through a shell"
+    else
+        fail_test "no source of the Python engine starts a program through a shell" "$SHELLED"
+    fi
+    SPAWN_OUT=$(cd "$ROOT_DIR" && python3 -I - <<'PY' 2>&1
+import sys
+sys.path.insert(0, ".")
+from transit import core
+refused = 0
+for call in (lambda: core._spawn("echo hi"), lambda: core._spawn(["true"], shell=True)):
+    try:
+        call()
+    except TypeError:
+        refused += 1
+print(refused, core._spawn(["true"]).wait())
+PY
+)
+    assert_eq "2 0" "$SPAWN_OUT" "core._spawn refuses a string and shell=True, and starts an argument list"
+
     # Documentation quotes the assertion count ("68/68 passed", "68 assertions")
     # in several places. Those numbers drift silently every time a test is added,
     # and a doc that misstates its own verification is a doc readers stop

@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 import types
+from subprocess import Popen as _Popen
 
 # The first thing the shell does: every rule is ASCII and is meant to see bytes (children inherit this).
 os.environ["LC_ALL"] = "C"
@@ -306,7 +307,7 @@ def _lm_add(path, mode, pattern, excl=""):
 def _lm_rows(argv):
     """The lines a program prints, one at a time (never the whole output)."""
     try:
-        proc = subprocess.Popen(_argv(argv), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        proc = _spawn(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return
     try:
@@ -406,8 +407,8 @@ def _lm_newline_lines(path, offsets):
 def _lm_folded(pattern, path):
     """The lines on which a match of the folded (grep -z) search starts."""
     try:
-        proc = subprocess.Popen(_argv(["timeout", _lm_z_timeout(), "grep", "-zboiE", "-e", pattern, "--", path]),
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        proc = _spawn(["timeout", _lm_z_timeout(), "grep", "-zboiE", "-e", pattern, "--", path],
+                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return
     try:
@@ -615,6 +616,17 @@ def _argv(argv):
     return [_b(a) for a in argv]
 
 
+def _spawn(argv, **kw):
+    """The one place in this module that starts a program: an argument list, never a string and never a shell.
+
+    Every external program of the engine (grep, find, sha256sum, timeout and each scanner) is started here, so the rule that
+    keeps a repository's text from being run as a command is stated once and tested once (Layer F): `argv` must be a list or a
+    tuple, `shell` may not be asked for, and each word is turned into bytes by `_argv`. The keyword arguments are Popen's."""
+    if isinstance(argv, (str, bytes)) or kw.get("shell"):
+        raise TypeError("a program is started from an argument list, never from a string or through a shell")
+    return _Popen(_argv(argv), **kw)
+
+
 def _rc(rc):
     return 128 - rc if rc < 0 else rc          # a signal reads as 128+n, like `$?`
 
@@ -635,10 +647,10 @@ def run_tool(argv, timeout=None, input=None, env=None, cwd=None, merge_stderr=Fa
                 child[k] = v
         env = child
     try:
-        p = subprocess.Popen(_argv(argv), stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-                             stdout=stdout_file if stdout_file is not None else subprocess.PIPE,
-                             stderr=subprocess.STDOUT if merge_stderr else subprocess.DEVNULL,
-                             env=env, cwd=cwd, start_new_session=timeout is not None)
+        p = _spawn(argv, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                   stdout=stdout_file if stdout_file is not None else subprocess.PIPE,
+                   stderr=subprocess.STDOUT if merge_stderr else subprocess.DEVNULL,
+                   env=env, cwd=cwd, start_new_session=timeout is not None)
     except FileNotFoundError:
         return 127, b""
     except OSError:
@@ -838,7 +850,12 @@ def shebang_scanner(first):
 # silently inert. `--` ends the options before the path for the same reason.
 def _status(argv):
     try:
-        return _rc(subprocess.call(_argv(argv), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        with _spawn(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
+            try:
+                return _rc(p.wait())
+            except BaseException:                   # what subprocess.call does: the child does not outlive an interruption
+                p.kill()
+                raise
     except OSError:
         return 127
 
@@ -847,8 +864,8 @@ def grep_pipe(argv1, argv2, tr=None):
     """`argv1 | [tr] | argv2 >/dev/null` under pipefail: True when both ended with status 0."""
     G.LM_FILE = ""
     try:
-        p1 = subprocess.Popen(_argv(argv1), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        p2 = subprocess.Popen(_argv(argv2), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        p1 = _spawn(argv1, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        p2 = _spawn(argv2, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         return False
     dead = False

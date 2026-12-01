@@ -140,6 +140,13 @@ reports, sidecars), `transit/core.py` (state, console, record_*, the grep helper
 `transit/scan_lang.py`, `scan_build.py`, `scan_docs.py` (the `scan_*` functions) and `transit/layers.py` (layers 1 to 3
 and 6). The helper programs in `transit/` are unchanged and run as programs by both engines.
 
+**Every program the engine starts goes through `core._spawn`**: an argument list, never a string and never a shell (it raises `TypeError`
+otherwise). The rule for an OS command injection (`CWE-78`) is a text match on the call and cannot tell a list from a shell, so the
+guarantee is stated once, in that function, instead of being left to each call site. Layer F checks that `core.py` has no other way to
+start a program (one call to the class, inside `_spawn`), that no engine source asks for a shell, and that `_spawn` refuses a string and
+`shell=True`. A new call site uses `_spawn`; `transit/scan_docs.py` still calls the standard library directly and is covered by an
+allowlist entry until it is moved over.
+
 ```bash
 python3 tests/conformance/conformance.py check --engine python    # all 26 golden cases, ~25 s
 python3 tests/conformance/family_diff.py 'tests/fixtures/rules/*.mk'   # per-file status and rule ids, bash against Python
@@ -1645,8 +1652,8 @@ Three ways to keep a source clean, in this order:
    70,000 crafted lines per rule (case, glue characters, single-character mutations, both locales) and on an 80-file scan under both
    engines: same matches, same reports.
 3. **`.transit-allow.json`**, path-scoped and with a reason, for files that hold hostile text by nature: `tests/run_tests.sh` writes the
-   fixtures, `transit/core.py` and `transit/scan_docs.py` call subprocess with argument lists, never a shell. A scan reports those as
-   `ALLOWED:` WARNs, not FAILs.
+   fixtures, and `transit/scan_docs.py` calls subprocess with argument lists, never a shell. A scan reports those as `ALLOWED:` WARNs,
+   not FAILs. (`transit/core.py` needs no entry any more: it starts every program through `_spawn`, see "Python engine".)
 
 A gitleaks or semgrep finding cannot be allowlisted per path: the pipeline ignores the repository's own `.gitleaks.toml`,
 `.gitleaksignore` and inline allow comments on purpose, and the finding is about the whole directory. A source must not hold those
